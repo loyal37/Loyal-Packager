@@ -25,6 +25,9 @@ export const openDirectory = (path: string) => invoke<void>("open_directory", { 
 export const isDirectory = (path: string) => invoke<boolean>("is_directory", { path });
 export const cancelBuild = () => invoke<void>("cancel_build");
 export const minimizeWindow = () => getCurrentWindow().minimize();
+export const toggleMaximizeWindow = () => getCurrentWindow().toggleMaximize();
+export const isWindowMaximized = () => getCurrentWindow().isMaximized();
+export const onWindowResized = (cb: () => void) => getCurrentWindow().onResized(cb);
 export const closeWindow = () => getCurrentWindow().close();
 export function startBuild(options: BuildOptions, approved: string[], receive: (event: BuildProgress) => void) {
   const onEvent = new Channel<BuildProgress>();

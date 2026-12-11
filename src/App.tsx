@@ -39,6 +39,7 @@ export default function App() {
   const [percent, setPercent] = useState(0);
   const [notice, setNotice] = useState<Notice>();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [maximized, setMaximized] = useState(false);
   const [pending, setPending] = useState<Pending>();
   const [drag, setDrag] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -56,9 +57,17 @@ export default function App() {
       if (live) { latest.current = saved; setSettings(saved); }
     }).catch((e: unknown) => { if (live) showError(e); }).finally(() => { if (live) setReady(true); });
     const closing = api.onClose(showError);
+    const syncMax = () => { void api.isWindowMaximized().then((v) => { if (live) setMaximized(v); }).catch(() => {}); };
+    syncMax();
+    const resized = api.onWindowResized(syncMax);
     const focus = () => setRefresh((r) => r + 1);
     window.addEventListener("focus", focus);
-    return () => { live = false; void closing.then((off) => off()).catch(showError); window.removeEventListener("focus", focus); };
+    return () => {
+      live = false;
+      void closing.then((off) => off()).catch(showError);
+      void resized.then((off) => off()).catch(() => {});
+      window.removeEventListener("focus", focus);
+    };
   }, [showError]);
 
   const update = useCallback((change: (old: Settings) => Settings) => {
@@ -157,12 +166,13 @@ export default function App() {
   };
   const canStart = ready && api.native && Boolean(form.source_dir.trim() && form.output_dir.trim() && form.mod_name.trim());
 
-  return <div className="app-frame" data-game={game}>
-    <TopBar game={game} theme={settings.theme} locked={locked}
+  return <div className={`app-frame ${maximized ? "maximized" : ""}`} data-game={game}>
+    <TopBar game={game} theme={settings.theme} locked={locked} maximized={maximized}
       onGame={(active_game) => { if (active_game !== game) { update((s) => ({ ...s, active_game })); setStage(undefined); setNotice(undefined); } }}
       onTheme={() => { if (ready) update((s) => ({ ...s, theme: s.theme === "dark" ? "light" : "dark" })); }}
       onSettings={() => setSettingsOpen(true)}
       onMinimize={() => { if (api.native) void api.minimizeWindow().catch(showError); }}
+      onMaximize={() => { if (api.native) void api.toggleMaximizeWindow().catch(showError); }}
       onClose={() => { if (api.native) void api.closeWindow().catch(showError); }} />
     <main className="workspace">
       <div className="workspace-card">
