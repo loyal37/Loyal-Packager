@@ -29,6 +29,7 @@ export function SourceStage({
   const warning = isEmptyReadyWorkspace ? undefined : (scan.error || report?.warnings.join(" · "));
 
   return <section className={`source-stage ${drag ? "is-dragging" : ""} ${hasPath ? "has-source" : ""}`}>
+    <div className="stage-backdrop" aria-hidden="true" />
     <div className="stage-glow" aria-hidden="true" />
     {!hasPath ? (
       <div className="drop-wrap">
@@ -43,6 +44,7 @@ export function SourceStage({
       </div>
     ) : (
       <div className="asset-card">
+        <div className="card-ornament" aria-hidden="true"><span /></div>
         <div className="asset-top">
           <div className="asset-badge"><Package size={20} /></div>
           <div className="asset-title-group">

@@ -108,7 +108,8 @@ export function ExportPane({
           </div>
         ) : (
           <button type="button" className="primary-cta" disabled={!canStart || phase !== "idle"} onClick={onStart}>
-            <Play size={15} fill="currentColor" /> 开始打包
+            <span className="cta-orb" aria-hidden="true"><Play size={12} fill="currentColor" /></span>
+            <span>开始打包</span>
           </button>
         )}
       </div>
