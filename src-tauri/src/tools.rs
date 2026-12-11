@@ -4,9 +4,36 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
-    env,
+    env, fs, io,
     path::{Path, PathBuf},
 };
+
+pub fn app_root() -> io::Result<PathBuf> {
+    let exe = env::current_exe().ok();
+    let cwd = env::current_dir().ok();
+    let exe_dir = exe.as_deref().and_then(Path::parent);
+    for base in [exe_dir, cwd.as_deref()].into_iter().flatten() {
+        if let Some(project) = base
+            .ancestors()
+            .find(|p| p.file_name().is_some_and(|n| n == "src-tauri"))
+            .and_then(Path::parent)
+        {
+            return Ok(project.to_path_buf());
+        }
+    }
+    if let Some(dir) = exe_dir {
+        return Ok(dir.to_path_buf());
+    }
+    env::current_dir()
+}
+
+pub fn ensure_default_workspace(game: GameId) -> io::Result<PathBuf> {
+    let p = profile(game);
+    let workspace_root = app_root()?.join("workspace").join(p.workspace_folder);
+    let leaf = workspace_root.join(p.default_asset_subpath);
+    fs::create_dir_all(&leaf)?;
+    Ok(workspace_root)
+}
 
 #[derive(Debug, Serialize)]
 pub struct ToolHealth {

@@ -6,6 +6,8 @@ pub(super) static PROFILE: GameProfile = GameProfile {
     display_name: "NTE 异环",
     engine_version: "UE5_6",
     expected_root: "HT/Content",
+    workspace_folder: "NTE",
+    default_asset_subpath: "HT/Content/Characters",
     tool_layer: "nte",
     hook_name: "NteMorphTargetPatch.exe",
     hook_required: true,

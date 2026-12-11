@@ -21,7 +21,9 @@ export const scan = (game: GameId, path: string) => invoke<ScanReport>("scan_sou
 export const preview = (outputDir: string, modName: string, autoNumber: boolean) =>
   invoke<OutputPreview>("preview_output", { outputDir, modName, autoNumber });
 export const browse = (title: string) => open({ directory: true, multiple: false, title });
+export const defaultWorkspace = (game: GameId) => invoke<string>("default_workspace", { game });
 export const openDirectory = (path: string) => invoke<void>("open_directory", { path });
+export const openAssetDropDir = (path: string, game: GameId) => invoke<void>("open_asset_drop_dir", { path, game });
 export const isDirectory = (path: string) => invoke<boolean>("is_directory", { path });
 export const cancelBuild = () => invoke<void>("cancel_build");
 export const minimizeWindow = () => getCurrentWindow().minimize();

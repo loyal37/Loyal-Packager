@@ -101,6 +101,13 @@ export default function App() {
   };
 
   const openDir = (path: string) => { void api.openDirectory(path).catch(showError); };
+  const openDropDir = (path: string) => { void api.openAssetDropDir(path, game).catch(showError); };
+  const useDefaultWs = async () => {
+    try {
+      const dir = await api.defaultWorkspace(game);
+      if (latest.current.active_game === game && phaseRef.current === "idle") editGame(game, { source_dir: dir });
+    } catch (e) { showError(e); }
+  };
 
   const buildId = useRef(0);
   const run = async (job: Pending) => {
@@ -171,8 +178,11 @@ export default function App() {
       onClose={() => { if (api.native) void api.closeWindow().catch(showError); }} />
 
     <main className="split-canvas">
-      <SourceStage path={form.source_dir} root={games[game].root} scan={scan} drag={drag} disabled={locked}
-        onBrowse={() => void browse("source_dir")} onOpen={() => openDir(form.source_dir)}
+      <SourceStage path={form.source_dir} root={games[game].root} dropSubpath={games[game].dropSubpath}
+        scan={scan} drag={drag} disabled={locked}
+        onBrowse={() => void browse("source_dir")} onOpenDrop={() => openDropDir(form.source_dir)}
+        onUseDefault={() => void useDefaultWs()}
+        onUseSuggested={(suggested) => editGame(game, { source_dir: suggested })}
         onClear={() => editGame(game, { source_dir: "" })} />
 
       <ExportPane game={game} form={form} preview={preview} detected={info.data?.detected_output}

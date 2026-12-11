@@ -32,13 +32,13 @@ export interface GameInfo {
 export interface ScanReport {
   file_count: number; uasset_count: number; uexp_count: number; ubulk_count: number;
   total_bytes: number; has_content: boolean; has_game_root: boolean;
-  orphan_uasset_count: number; warnings: string[];
+  orphan_uasset_count: number; warnings: string[]; suggested_root: string | null;
 }
 export interface OutputPreview { name: string; existing: string[] }
 export interface Lookup<T> { data?: T; error?: string; loading: boolean }
 export const games = {
-  nte: { label: "NTE", fullName: "NTE 异环", engine: "UE5.6", root: "HT/Content" },
-  silver_palace: { label: "SP", fullName: "Silver Palace", engine: "UE5.4", root: "SilverPalace/Content" },
+  nte: { label: "NTE", fullName: "NTE 异环", engine: "UE5.6", root: "HT/Content", dropSubpath: "HT/Content/Characters" },
+  silver_palace: { label: "SP", fullName: "Silver Palace", engine: "UE5.4", root: "SilverPalace/Content", dropSubpath: "SilverPalace/Content" },
 } as const;
 const defaults = (): GameSettings => ({
   source_dir: "", output_dir: "", mod_name: "Mod_P", auto_number: false, verify_strict: true,

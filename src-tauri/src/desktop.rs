@@ -3,7 +3,7 @@ use crate::{
     models::*,
     pipeline::{build::build, naming::resolve_output_name, runner::Cancellation, validate},
     settings::{settings_path, Settings},
-    tools::{ToolHealth, ToolLocator},
+    tools::{ensure_default_workspace, ToolHealth, ToolLocator},
 };
 use serde::Serialize;
 use std::{
@@ -42,9 +42,43 @@ async fn blocking<T: Send + 'static>(
 
 #[tauri::command]
 fn load_settings() -> Result<Settings, String> {
-    settings_path()
+    let mut settings = settings_path()
         .and_then(|p| Settings::load_from(&p))
+        .map_err(|e| e.to_string())?;
+    for game in [GameId::Nte, GameId::SilverPalace] {
+        if let Ok(default_dir) = ensure_default_workspace(game) {
+            if let Some(entry) = settings.games.get_mut(&game) {
+                if entry.source_dir.trim().is_empty() {
+                    entry.source_dir = default_dir.to_string_lossy().into_owned();
+                }
+            }
+        }
+    }
+    Ok(settings)
+}
+
+#[tauri::command]
+fn default_workspace(game: GameId) -> Result<String, String> {
+    ensure_default_workspace(game)
+        .map(|p| p.to_string_lossy().into_owned())
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn open_asset_drop_dir(app: AppHandle, path: String, game: GameId) -> Result<(), String> {
+    blocking(move || {
+        let base = Path::new(&path);
+        if !base.is_dir() {
+            return Err("目录不存在。".into());
+        }
+        let leaf = base.join(profile(game).default_asset_subpath);
+        let target = if leaf.is_dir() { leaf } else { base.to_path_buf() };
+        let absolute = std::path::absolute(&target).map_err(|e| e.to_string())?;
+        app.opener()
+            .open_path(absolute.to_string_lossy().into_owned(), None::<&str>)
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -199,11 +233,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             load_settings,
             save_settings,
+            default_workspace,
             game_info,
             scan_source_dir,
             preview_output,
             is_directory,
             open_directory,
+            open_asset_drop_dir,
             start_build,
             cancel_build,
             close_workspace

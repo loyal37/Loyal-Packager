@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleAlert, ExternalLink, FolderOpen, FolderUp, Package } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, CircleAlert, ExternalLink, FolderOpen, FolderUp, Package, Sparkles } from "lucide-react";
 import type { Lookup, ScanReport } from "../types/packager";
 
 function formatBytes(bytes: number) {
@@ -16,22 +16,31 @@ function folderName(path: string) {
   return parts[parts.length - 1] || cleaned;
 }
 
-export function SourceStage({ path, root, scan, drag, disabled, onBrowse, onOpen, onClear }: {
-  path: string; root: string; scan: Lookup<ScanReport>; drag: boolean; disabled: boolean;
-  onBrowse: () => void; onOpen: () => void; onClear: () => void;
+export function SourceStage({
+  path, root, dropSubpath, scan, drag, disabled,
+  onBrowse, onOpenDrop, onUseDefault, onUseSuggested, onClear,
+}: {
+  path: string; root: string; dropSubpath: string; scan: Lookup<ScanReport>; drag: boolean; disabled: boolean;
+  onBrowse: () => void; onOpenDrop: () => void; onUseDefault: () => void; onUseSuggested: (rootPath: string) => void; onClear: () => void;
 }) {
   const hasPath = Boolean(path.trim());
   const report = scan.data;
-  const warning = scan.error || report?.warnings.join(" · ");
+  const isEmptyReadyWorkspace = Boolean(report && report.file_count === 0 && report.has_game_root);
+  const warning = isEmptyReadyWorkspace ? undefined : (scan.error || report?.warnings.join(" · "));
 
   return <section className={`source-stage ${drag ? "is-dragging" : ""} ${hasPath ? "has-source" : ""}`}>
     <div className="stage-glow" aria-hidden="true" />
     {!hasPath ? (
-      <button type="button" className="drop-zone" disabled={disabled} onClick={onBrowse}>
-        <div className="drop-icon"><FolderUp size={26} /></div>
-        <strong className="drop-title">{drag ? "松开以导入资源目录" : "拖入 Cook 好的资源文件夹"}</strong>
-        <span className="drop-sub">或点击此处浏览 · 建议包含 <code>{root}</code></span>
-      </button>
+      <div className="drop-wrap">
+        <button type="button" className="drop-zone" disabled={disabled} onClick={onBrowse}>
+          <div className="drop-icon"><FolderUp size={26} /></div>
+          <strong className="drop-title">{drag ? "松开以导入资源目录" : "拖入 Cook 好的资源文件夹"}</strong>
+          <span className="drop-sub">或点击此处浏览 · 建议包含 <code>{root}</code></span>
+        </button>
+        <button type="button" className="default-ws-btn" disabled={disabled} onClick={onUseDefault}>
+          <Sparkles size={13} /> 使用工具内置目录（自动建好 {dropSubpath}）
+        </button>
+      </div>
     ) : (
       <div className="asset-card">
         <div className="asset-top">
@@ -61,14 +70,27 @@ export function SourceStage({ path, root, scan, drag, disabled, onBrowse, onOpen
           </div>
         </div>
 
-        <div className={`asset-health ${warning ? "is-warn" : report ? "is-ok" : ""}`} title={warning || undefined}>
+        <div className={`asset-health ${warning ? "is-warn" : isEmptyReadyWorkspace ? "" : report ? "is-ok" : ""}`} title={warning || undefined}>
           {warning ? <CircleAlert size={14} /> : <CheckCircle2 size={14} />}
-          <span>{warning || (scan.loading ? "正在扫描资源结构…" : `已扫描 ${report?.file_count ?? 0} 个文件 · 结构正常`)}</span>
+          <span>
+            {warning
+              || (isEmptyReadyWorkspace
+                ? `目录已就绪 · 请将资源放到 ${dropSubpath}`
+                : scan.loading
+                  ? "正在扫描资源结构…"
+                  : `已扫描 ${report?.file_count ?? 0} 个文件 · 结构正常`)}
+          </span>
+          {report?.suggested_root && !disabled && (
+            <button type="button" className="fix-root-btn" title={report.suggested_root}
+              onClick={() => onUseSuggested(report.suggested_root!)}>
+              <ArrowUpRight size={12} /> 切到 {folderName(report.suggested_root)}
+            </button>
+          )}
         </div>
 
         <div className="asset-actions">
+          <button type="button" className="ghost-btn accent-btn" onClick={onOpenDrop}><ExternalLink size={14} /> 打开放入目录</button>
           <button type="button" className="ghost-btn" disabled={disabled} onClick={onBrowse}><FolderOpen size={14} /> 更换目录</button>
-          <button type="button" className="ghost-btn" onClick={onOpen}><ExternalLink size={14} /> 打开位置</button>
           <button type="button" className="ghost-btn muted-btn" disabled={disabled} onClick={onClear}>清除</button>
         </div>
 

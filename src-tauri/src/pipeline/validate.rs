@@ -179,6 +179,14 @@ pub(crate) fn manifest(root: &Path, game: GameId, cancel: &Cancellation) -> Buil
     }
     if !report.has_game_root {
         report.warnings.push(format!("预期资源根目录为 {expected}"));
+        if let Ok(abs) = std::path::absolute(root) {
+            for ancestor in abs.ancestors().skip(1).take(6) {
+                if ancestor.join(expected).is_dir() {
+                    report.suggested_root = Some(ancestor.to_path_buf());
+                    break;
+                }
+            }
+        }
     }
     if assets.is_empty() {
         report.warnings.push("未找到 .uasset 文件".into());

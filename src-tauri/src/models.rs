@@ -99,6 +99,7 @@ pub struct ScanReport {
     pub has_game_root: bool,
     pub orphan_uasset_count: usize,
     pub warnings: Vec<String>,
+    pub suggested_root: Option<PathBuf>,
 }
 
 #[derive(Debug, Serialize)]

@@ -7,6 +7,8 @@ pub(super) static PROFILE: GameProfile = GameProfile {
     display_name: "Silver Palace",
     engine_version: "UE5_4",
     expected_root: "SilverPalace/Content",
+    workspace_folder: "SP",
+    default_asset_subpath: "SilverPalace/Content",
     tool_layer: "sp",
     hook_name: "SpPrePackPatch.exe",
     hook_required: false,

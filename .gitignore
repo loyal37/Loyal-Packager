@@ -3,4 +3,5 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 tools/common/oo2core_9_win64.dll
+workspace/
 *.tsbuildinfo

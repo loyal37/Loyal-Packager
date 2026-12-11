@@ -24,6 +24,8 @@ pub struct GameProfile {
     pub display_name: &'static str,
     pub engine_version: &'static str,
     pub expected_root: &'static str,
+    pub workspace_folder: &'static str,
+    pub default_asset_subpath: &'static str,
     pub tool_layer: &'static str,
     pub hook_name: &'static str,
     pub hook_required: bool,
