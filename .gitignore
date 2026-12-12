@@ -2,6 +2,7 @@ node_modules/
 dist/
 src-tauri/target/
 src-tauri/gen/
-tools/common/oo2core_9_win64.dll
+tools/**/*.exe
+tools/**/*.dll
 workspace/
 *.tsbuildinfo

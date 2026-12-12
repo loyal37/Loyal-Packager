@@ -26,7 +26,11 @@ It ships full **Neverness to Everness (NTE · UE 5.6)** packaging and morph-targ
 - Windows x64 (WebView2 runtime, included on Windows 10/11)
 - [Node.js](https://nodejs.org/) 20+
 - [Rust](https://www.rust-lang.org/) 1.89+
-- `oo2core_9_win64.dll` placed next to `tools/common/retoc.exe` (not committed to this repository; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md))
+- External tool binaries (not committed to this repository; place locally before running or packaging):
+  - `tools/common/retoc.exe` ([trumank/retoc](https://github.com/trumank/retoc))
+  - `tools/common/oo2core_9_win64.dll` (Oodle runtime, co-located with `retoc.exe`)
+  - `tools/nte/NteMorphTargetPatch.exe` (required for NTE morph-target repair)
+  - See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for license details.
 
 ## Development & Build
 
