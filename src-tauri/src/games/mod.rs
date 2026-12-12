@@ -1,9 +1,11 @@
 mod nte;
 mod silver_palace;
+mod sp_remap;
 
 use crate::{
     models::{BuildOutcome, BuildStage, GameId, Progress},
     pipeline::runner::{self, Cancellation, TextEncoding},
+    tools::ResolvedTools,
 };
 use serde::Serialize;
 use std::path::Path;
@@ -11,7 +13,7 @@ use std::path::Path;
 pub trait PrePackHook: Sync {
     fn apply(
         &self,
-        tool: Option<&Path>,
+        tools: &ResolvedTools,
         staging: &Path,
         cancel: &Cancellation,
         progress: Progress<'_>,
@@ -80,13 +82,22 @@ mod tests {
             ("UE5_4", "SilverPalace/Content", "sp")
         );
         assert!(!sp.hook_required);
+        let warnings = std::sync::Mutex::new(Vec::new());
         sp.hook
             .apply(
-                None,
+                &ResolvedTools {
+                    retoc: "retoc.exe".into(),
+                    hook: None,
+                    sp_maps: None,
+                },
                 Path::new("."),
                 &Cancellation::default(),
-                Progress(&|_| {}),
+                Progress(&|e| warnings.lock().unwrap().push(e)),
             )
             .unwrap();
+        let events = warnings.lock().unwrap();
+        assert_eq!(events[0].level, crate::models::Level::Warning);
+        assert!(events[0].line.contains("vanilla_ue54.usmap"));
+        assert!(events[0].line.contains("SilverPalace.usmap"));
     }
 }

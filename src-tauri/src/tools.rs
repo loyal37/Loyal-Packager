@@ -45,7 +45,15 @@ pub struct ToolHealth {
 pub struct ResolvedTools {
     pub retoc: PathBuf,
     pub hook: Option<PathBuf>,
+    pub sp_maps: Option<SpMaps>,
 }
+
+pub struct SpMaps {
+    pub vanilla: PathBuf,
+    pub silver_palace: PathBuf,
+}
+
+const SP_MAP_NAMES: [&str; 2] = ["vanilla_ue54.usmap", "SilverPalace.usmap"];
 
 pub struct ToolLocator {
     roots: Vec<PathBuf>,
@@ -104,7 +112,7 @@ impl ToolLocator {
             .iter()
             .map(|r| r.join(p.tool_layer).join(p.hook_name))
             .find(|p| p.is_file());
-        vec![
+        let mut rows = vec![
             ToolHealth {
                 name: "retoc.exe",
                 path: retoc,
@@ -120,7 +128,21 @@ impl ToolLocator {
                 path: hook,
                 required: p.hook_required,
             },
-        ]
+        ];
+        if game == GameId::SilverPalace {
+            rows.extend(SP_MAP_NAMES.map(|name| {
+                ToolHealth {
+                    name,
+                    path: self
+                        .roots
+                        .iter()
+                        .map(|r| r.join(p.tool_layer).join(name))
+                        .find(|p| p.is_file()),
+                    required: false,
+                }
+            }));
+        }
+        rows
     }
 
     pub fn resolve(&self, game: GameId) -> BuildOutcome<ResolvedTools> {
@@ -130,9 +152,17 @@ impl ToolLocator {
                 return Err(format!("缺少工具 {}，请检查 tools/{}/ 和 tools/common/。Oodle DLL 应与 retoc.exe 同目录。", row.name, profile(game).tool_layer).into());
             }
         }
+        let [vanilla, silver_palace] =
+            SP_MAP_NAMES.map(|name| rows.iter_mut().find(|row| row.name == name)?.path.take());
         Ok(ResolvedTools {
             retoc: rows[0].path.take().unwrap(),
             hook: rows[2].path.take(),
+            sp_maps: vanilla
+                .zip(silver_palace)
+                .map(|(vanilla, silver_palace)| SpMaps {
+                    vanilla,
+                    silver_palace,
+                }),
         })
     }
 }
@@ -150,6 +180,7 @@ mod tests {
             "dev/common/oo2core_9_win64.dll",
             "dev/nte/NteMorphTargetPatch.exe",
             "portable/sp/SpPrePackPatch.exe",
+            "dev/sp/vanilla_ue54.usmap",
         ] {
             let path = tmp.path().join(f);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -167,6 +198,26 @@ mod tests {
         assert_eq!(
             locator.resolve(GameId::SilverPalace).unwrap().hook.unwrap(),
             tmp.path().join("portable/sp/SpPrePackPatch.exe")
+        );
+        assert!(locator
+            .resolve(GameId::SilverPalace)
+            .unwrap()
+            .sp_maps
+            .is_none());
+        assert_eq!(locator.health(GameId::Nte).len(), 3);
+        fs::write(tmp.path().join("portable/sp/SilverPalace.usmap"), []).unwrap();
+        let rows = locator.health(GameId::SilverPalace);
+        assert_eq!(rows.len(), 5);
+        assert!(rows[2..].iter().all(|r| !r.required && r.path.is_some()));
+        let maps = locator
+            .resolve(GameId::SilverPalace)
+            .unwrap()
+            .sp_maps
+            .unwrap();
+        assert_eq!(maps.vanilla, tmp.path().join("dev/sp/vanilla_ue54.usmap"));
+        assert_eq!(
+            maps.silver_palace,
+            tmp.path().join("portable/sp/SilverPalace.usmap")
         );
     }
 }

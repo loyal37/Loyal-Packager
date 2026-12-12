@@ -15,7 +15,9 @@ It ships full **Neverness to Everness (NTE · UE 5.6)** packaging and morph-targ
 - **Silver Palace (`UE5_4`) Extensible Profile**
   - Dedicated game profile (`src-tauri/src/games/silver_palace.rs`) configured for `UE5_4` and `SilverPalace/Content`.
   - Auto-detects local `SilverPalace\Content\Paks\MOD` output folders when present.
-  - Pluggable `PrePackHook` stage: skips optional patching by default, automatically runs `tools/sp/SpPrePackPatch.exe` if placed there, or can be implemented natively in Rust once custom UE 5.4 engine differences are finalized.
+  - Place both uncompressed v3/v4 maps, `vanilla_ue54.usmap` and `SilverPalace.usmap`, in `tools/sp/`. The Rust pre-pack hook automatically remaps UE 5.4.4 Editor-cooked `-unversioned` Legacy `.uasset` / `.uexp` pairs to Silver Palace's UE 5.4.1 property slots in staging. Use original vanilla cooks as input on every build.
+  - Tagged packages and identical schemas pass through unchanged. The hook reports removed properties and skips unknown generated class instances. A parse failure on a changed native schema stops packaging.
+  - The optional `tools/sp/SpPrePackPatch.exe` runs after native remapping and before `retoc to-zen --version UE5_4`. If the maps are incomplete, only the external patch runs when available. A warning appears when neither fix is available.
 - **Dual-Theme Studio Interface**
   - Full-bleed split-pane desktop UI with drag-and-drop source staging, live asset metrics, automatic parent-root fix suggestions, and built-in per-game workspaces (`workspace/NTE/HT/Content/Characters` and `workspace/SP/SilverPalace/Content`).
   - Distinct visual themes tailored to each preset (**NTE** urban cyber-blue vs. **SP** midnight Victorian gold) in both dark and light modes.
@@ -85,7 +87,7 @@ src-tauri/
 tools/
   common/                      # retoc.exe (+ local oo2core_9_win64.dll, gitignored)
   nte/                         # NteMorphTargetPatch.exe
-  sp/                          # Reserved for Silver Palace tools / optional SpPrePackPatch.exe
+  sp/                          # vanilla_ue54.usmap, SilverPalace.usmap, optional SpPrePackPatch.exe
 licenses/                      # Upstream third-party license texts
 ```
 

@@ -18,13 +18,16 @@ pub(super) static PROFILE: GameProfile = GameProfile {
 impl PrePackHook for MorphTargetPatch {
     fn apply(
         &self,
-        tool: Option<&Path>,
+        tools: &ResolvedTools,
         staging: &Path,
         cancel: &Cancellation,
         progress: Progress<'_>,
     ) -> BuildOutcome<()> {
         external_hook(
-            tool.ok_or("缺少 NteMorphTargetPatch.exe。")?,
+            tools
+                .hook
+                .as_deref()
+                .ok_or("缺少 NteMorphTargetPatch.exe。")?,
             staging,
             TextEncoding::Gbk,
             cancel,

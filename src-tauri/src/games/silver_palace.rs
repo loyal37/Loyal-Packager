@@ -19,20 +19,26 @@ pub(super) static PROFILE: GameProfile = GameProfile {
 impl PrePackHook for SilverPalacePatch {
     fn apply(
         &self,
-        tool: Option<&Path>,
+        tools: &ResolvedTools,
         staging: &Path,
         cancel: &Cancellation,
         progress: Progress<'_>,
     ) -> BuildOutcome<()> {
         cancel.check()?;
-        if let Some(tool) = tool {
+        if let Some(maps) = &tools.sp_maps {
+            sp_remap::apply(maps, staging, cancel, progress)?;
+        } else if tools.hook.is_none() {
+            progress.emit(
+                BuildStage::PrePackFix,
+                28,
+                crate::models::Level::Warning,
+                "未启用属性重映射。请将 vanilla_ue54.usmap 和 SilverPalace.usmap 放入 tools/sp/。",
+            );
+        }
+        cancel.check()?;
+        if let Some(tool) = tools.hook.as_deref() {
             return external_hook(tool, staging, TextEncoding::Utf8, cancel, progress);
         }
-        progress.info(
-            BuildStage::PrePackFix,
-            28,
-            "UE5.4 魔改修复钩子已预留，跳过可选修复。",
-        );
         Ok(())
     }
 }

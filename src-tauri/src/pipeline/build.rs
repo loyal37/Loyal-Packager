@@ -179,8 +179,7 @@ fn build_inner(
         })?;
     }
     progress.info(Copying, 24, format!("副本就绪，共 {copied} B"));
-    game.hook
-        .apply(tools.hook.as_deref(), &staging, cancel, progress)?;
+    game.hook.apply(&tools, &staging, cancel, progress)?;
     let files = EXTENSIONS.map(|ext| container.join(format!("{}.{ext}", preview.name)));
     let utoc = files[1].as_os_str();
     progress.info(
