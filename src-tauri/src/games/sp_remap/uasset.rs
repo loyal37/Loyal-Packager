@@ -6,6 +6,8 @@ use super::{
 };
 use std::ops::Range;
 
+mod mesh;
+
 pub(super) const TAG: [u8; 4] = 0x9e2a83c1u32.to_le_bytes();
 const UNVERSIONED: u32 = 0x2000;
 const FILTER_EDITOR_ONLY: u32 = 0x8000_0000;
@@ -41,8 +43,10 @@ pub(super) struct Package {
     imports: Vec<String>,
     pub exports: Vec<Export>,
     pub context: Context,
+    header_size_pos: usize,
     bulk: usize,
     toc: usize,
+    resources_pos: usize,
     resources: i32,
 }
 
@@ -83,6 +87,7 @@ impl Package {
         let ue5 = r.i32()?;
         r.skip(4)?; // licensee
         r.array(20)?; // optimized custom versions
+        let header_size_pos = r.pos;
         let header_size = r.count()?;
         r.skip_string()?; // package name
         let flags = r.u32()?;
@@ -128,6 +133,7 @@ impl Package {
         r.skip(12)?; // preload dependency table and referenced names count
         let toc = r.pos;
         r.skip(8)?;
+        let resources_pos = r.pos;
         let resources = r.i32()?;
 
         let mut nr = table(data, names, 8)?;
@@ -181,8 +187,10 @@ impl Package {
             imports: import_names,
             exports: entries,
             context,
+            header_size_pos,
             bulk,
             toc,
+            resources_pos,
             resources,
         }))
     }
@@ -345,19 +353,21 @@ impl Package {
             }
             let delta = if flags & AT_END != 0 {
                 total
+            } else if outer > 0 {
+                // FExportProxyArchive::Tell is relative to the owning export.
+                // Changes to earlier exports move the owner, not this offset.
+                let owner = self
+                    .exports
+                    .get(outer as usize - 1)
+                    .ok_or_else(|| format!("资源 {i} 的 OuterIndex 无效"))?;
+                Reader::at(header, owner.row + 28)?.i64()? - owner.span.len() as i64
             } else {
-                let owner = if outer > 0 {
-                    outer as usize - 1
-                } else {
-                    let pos = offset as usize;
-                    let locate = |p: usize| self.exports.iter().position(|e| e.span.contains(&p));
-                    locate(pos)
-                        .or_else(|| pos.checked_sub(header.len()).and_then(locate))
-                        .ok_or_else(|| format!("无法确定内联资源 {i} 所属导出"))?
-                };
-                *after
-                    .get(owner)
-                    .ok_or_else(|| format!("资源 {i} 的 OuterIndex 无效"))?
+                let pos = offset as usize;
+                let locate = |p: usize| self.exports.iter().position(|e| e.span.contains(&p));
+                let owner = locate(pos)
+                    .or_else(|| pos.checked_sub(header.len()).and_then(locate))
+                    .ok_or_else(|| format!("无法确定内联资源 {i} 所属导出"))?;
+                after[owner]
             };
             shift(header, row + 4, delta)?;
         }

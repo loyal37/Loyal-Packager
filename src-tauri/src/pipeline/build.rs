@@ -179,7 +179,7 @@ fn build_inner(
         })?;
     }
     progress.info(Copying, 24, format!("副本就绪，共 {copied} B"));
-    game.hook.apply(&tools, &staging, cancel, progress)?;
+    let checks = game.hook.apply(&tools, &staging, cancel, progress)?;
     let files = EXTENSIONS.map(|ext| container.join(format!("{}.{ext}", preview.name)));
     let utoc = files[1].as_os_str();
     progress.info(
@@ -237,9 +237,13 @@ fn build_inner(
             format!("{e}。当前档案允许继续检查索引。"),
         );
     }
+    let mut list_args = vec!["list".as_ref(), utoc];
+    if !checks.is_empty() {
+        list_args.push("--path".as_ref());
+    }
     let list = runner::run(
         &tools.retoc,
-        &["list".as_ref(), utoc],
+        &list_args,
         TextEncoding::Utf8,
         cancel,
         |_, _| {},
@@ -248,6 +252,14 @@ fn build_inner(
     let count = list.stdout.iter().filter(|l| !l.trim().is_empty()).count();
     if count == 0 {
         return Err("容器索引为空，已停止发布。".into());
+    }
+    if !checks.is_empty() {
+        let n = checks.verify(&tools.retoc, &files[1], &list.stdout, cancel)?;
+        progress.info(
+            Verifying,
+            89,
+            format!("已回读 {n} 个骨骼网格包，导出数据与资源表一致"),
+        );
     }
     progress.info(
         Verifying,

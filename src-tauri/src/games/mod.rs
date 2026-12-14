@@ -2,6 +2,8 @@ mod nte;
 mod silver_palace;
 mod sp_remap;
 
+pub use sp_remap::MeshChecks;
+
 use crate::{
     models::{BuildOutcome, BuildStage, GameId, Progress},
     pipeline::runner::{self, Cancellation, TextEncoding},
@@ -17,7 +19,7 @@ pub trait PrePackHook: Sync {
         staging: &Path,
         cancel: &Cancellation,
         progress: Progress<'_>,
-    ) -> BuildOutcome<()>;
+    ) -> BuildOutcome<MeshChecks>;
 }
 
 #[derive(Serialize)]

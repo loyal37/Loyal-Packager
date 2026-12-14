@@ -143,10 +143,17 @@ fn ashley_round_trip_if_available() {
     }
     let stats = Remapper::new(&a, &b).run(staging, &cancel).unwrap();
     println!("Ashley {stats:?}");
+    // The local cook can include additional texture variants. Check every
+    // actual export below, without tying the test to a particular texture set.
+    let assets = files
+        .iter()
+        .filter(|p| p.extension().is_some_and(|s| s == "uasset"))
+        .count();
     assert_eq!(
-        (stats.scanned, stats.tagged, stats.unchanged, stats.exports),
-        (14, 0, 3, 46)
+        (stats.scanned, stats.tagged, stats.unchanged),
+        (assets, 0, 3)
     );
+    assert_eq!(stats.meshes, 1);
     assert!(stats.dropped.is_empty());
     assert_eq!(stats.warnings.len(), 2);
     let mut changed = 0;
@@ -189,7 +196,16 @@ fn ashley_round_trip_if_available() {
             let (old_tail, old_values) = inspect(&a, &before, src, old);
             let (new_tail, values) = inspect(&b, &after, dst, new);
             decoded += 1;
-            assert_eq!(old[old_tail..], new[new_tail..], "{name} native tail");
+            if before.native_class(src.class).unwrap() == Some("SkeletalMesh") {
+                let insert = old.len() - 6;
+                let at = new.len() - 6 - 62;
+                assert_eq!(old[old_tail..insert], new[new_tail..at]);
+                assert_eq!(new[at], 5);
+                assert_eq!(new[at + 1..at + 62], [0; 61]);
+                assert_eq!(old[insert..], new[at + 62..]);
+            } else {
+                assert_eq!(old[old_tail..], new[new_tail..], "{name} native tail");
+            }
             if old == new {
                 continue;
             }
@@ -263,7 +279,15 @@ fn ashley_round_trip_if_available() {
     assert_eq!(seen.len(), 3);
     assert_eq!(changed, stats.exports);
     println!("Re-decoded {decoded} native exports, {generated} generated CDO headers");
-    assert_eq!((decoded, generated), (91, 2));
+    // Each additional texture contributes exactly one native export.
+    let textures = files
+        .iter()
+        .filter(|p| {
+            p.extension().is_some_and(|s| s == "uasset")
+                && p.file_stem().unwrap().to_string_lossy().starts_with("T_")
+        })
+        .count();
+    assert_eq!((decoded, generated), (87 + textures, 2));
 }
 
 // Minimal real binary fixtures (no engine, dumper or retoc dependency).
@@ -492,6 +516,183 @@ fn object(slots: &[(usize, bool)], body: &[u8]) -> Vec<u8> {
     bytes
 }
 
+// Minimal inline LOD with a single triangle. No proprietary fixtures required.
+fn mesh_object(width: u8) -> Vec<u8> {
+    let mut bytes = object(&[(0, false), (1, false)], &[1, 0, 0, 0, 2, 0, 0, 0]);
+    let size = zeros(&mut bytes, 4);
+    bytes.extend([5, 0, width, width, 0, 0, 0, 3, 0, 0, 0]);
+    for i in 0u32..3 {
+        bytes.extend(&i.to_le_bytes()[..width as usize]);
+    }
+    for n in [12u32, 3, 12, 3] {
+        bytes.extend(n.to_le_bytes());
+    }
+    bytes.extend([0; 36]);
+    bytes.extend([5, 0, 1, 0, 0, 0, 3, 0, 0, 0]);
+    bytes.extend([0; 16]);
+    bytes.extend([5, 1]);
+    let length = bytes.len() - size - 4;
+    put(&mut bytes, size, length);
+    bytes.extend([1, 1, 0, 0, 0, 0]);
+    bytes
+}
+
+fn prepare_pair(pair: &mut Pair, from: &Schema, to: &Schema) -> Result<Report> {
+    let mut engine = Remapper::new(from, to);
+    let pkg = Package::parse(&pair.header)?.unwrap();
+    if let Some(data) = pkg.prepare(&mut pair.header, pair.data.clone(), &mut engine)? {
+        pair.data = data;
+    }
+    Ok(engine.report)
+}
+
+#[test]
+fn mesh_adds_empty_resource_after_property_growth_and_preserves_other_exports() {
+    let from = schema(&[(
+        "SkeletalMesh",
+        "",
+        2,
+        &[(0, 1, "a", &[2]), (1, 1, "b", &[2])],
+    )]);
+    let to = schema(&[(
+        "SkeletalMesh",
+        "",
+        3,
+        &[(0, 1, "a", &[2]), (2, 1, "b", &[2])],
+    )]);
+    let mesh = mesh_object(2);
+    let mut pair = Pair::new(
+        "SkeletalMesh",
+        &[(0, vec![1; 10]), (0, mesh.clone()), (0, vec![3; 9])],
+        true,
+    );
+    // As in Munin, there is no resource table, and another export precedes
+    // the mesh. Also put an opaque export after it to exercise offset shifts.
+    put(&mut pair.header, pair.rows, 0);
+    put(&mut pair.header, pair.rows + 192, 0);
+    let trim = pair.header.len() - pair.resources;
+    pair.header.truncate(pair.resources);
+    put(&mut pair.header, 28, pair.resources);
+    put(&mut pair.header, pair.toc + 8, u32::MAX as usize);
+    for p in [
+        pair.rows + 36,
+        pair.rows + 132,
+        pair.rows + 228,
+        pair.bulk,
+        pair.toc,
+    ] {
+        let new = read64(&pair.header, p) as usize - trim;
+        put(&mut pair.header, p, new);
+    }
+    let before = pair.header.clone();
+    let suffix = pair.data[10 + mesh.len() - 6..].to_vec();
+    let report = prepare_pair(&mut pair, &from, &to).unwrap();
+    assert_eq!((report.meshes, report.exports), (1, 1));
+    let h = &pair.header;
+    assert_eq!(h.len(), before.len() + 52);
+    assert_eq!(Reader::at(h, 28).unwrap().count().unwrap(), h.len());
+    assert_eq!(
+        Reader::at(h, pair.toc + 8).unwrap().count().unwrap(),
+        before.len()
+    );
+    let mut table = Reader::at(h, before.len()).unwrap();
+    assert_eq!((table.u32().unwrap(), table.u32().unwrap()), (1, 1));
+    assert_eq!(table.u32().unwrap(), 0);
+    let at = mesh.len() + 2 - 6; // UPS gained one fragment
+    assert_eq!(table.i64().unwrap(), (at + 10) as i64);
+    assert_eq!(table.i64().unwrap(), -1);
+    assert_eq!(table.take(16).unwrap(), [0; 16]);
+    assert_eq!((table.i32().unwrap(), table.u32().unwrap()), (2, 0));
+    for (p, delta) in [
+        (pair.rows + 36, 116),
+        (pair.rows + 132, 52),
+        (pair.rows + 228, 52),
+        (pair.rows + 124, 64),
+        (pair.bulk, 116),
+        (pair.toc, 116),
+    ] {
+        assert_eq!(read64(h, p), read64(&before, p) + delta);
+    }
+    assert_eq!(pair.data[..10], [1; 10]);
+    assert_eq!(pair.data[10 + at], 5);
+    assert_eq!(pair.data[11 + at..10 + at + 62], [0; 61]);
+    assert_eq!(pair.data[10 + at + 62..], suffix);
+    let saved = (pair.header.clone(), pair.data.clone());
+    assert_eq!(prepare_pair(&mut pair, &from, &to).unwrap().meshes, 0);
+    assert_eq!((pair.header, pair.data), saved);
+}
+
+#[test]
+fn mesh_extends_existing_table_without_reordering_indices() {
+    let map = schema(&[("SkeletalMesh", "", 0, &[])]);
+    let mut pair = Pair::new(
+        "SkeletalMesh",
+        &[(0, mesh_object(2)), (0, mesh_object(4))],
+        true,
+    );
+    let old = pair.header.clone();
+    let report = prepare_pair(&mut pair, &map, &map).unwrap();
+    assert_eq!((report.meshes, report.exports), (2, 0));
+    let h = &pair.header;
+    assert_eq!(h.len(), old.len() + 88);
+    assert_eq!(
+        Reader::at(h, pair.resources + 4).unwrap().count().unwrap(),
+        6
+    );
+    for (i, delta) in [0, 0, 124, 0].into_iter().enumerate() {
+        let p = pair.resources + 12 + i * 44;
+        assert_eq!(read64(h, p), read64(&old, p) + delta);
+    }
+    let pkg = Package::parse(h).unwrap().unwrap();
+    for (idx, export) in pkg.exports.iter().enumerate() {
+        let at = export.span.end - 68;
+        assert_eq!(pair.data[at], 5);
+        assert_eq!(
+            Reader::at(&pair.data, at + 6).unwrap().count().unwrap(),
+            4 + idx
+        );
+        assert_eq!(
+            read64(h, old.len() + idx * 44 + 4),
+            export.span.len() as i64 - 58
+        );
+    }
+    // A marker with a broken index or wrong owner is not a valid second pass.
+    pair.data[pkg.exports[0].span.end - 62] = 99;
+    assert!(prepare_pair(&mut pair, &map, &map).is_err());
+    pair.data[pkg.exports[0].span.end - 62] = 4;
+    put(&mut pair.header, old.len() + 36, 2);
+    assert!(prepare_pair(&mut pair, &map, &map).is_err());
+}
+
+#[test]
+fn mesh_rejects_unrecognized_layouts_before_writing() {
+    let map = schema(&[("SkeletalMesh", "", 0, &[])]);
+    let mesh = mesh_object(2);
+    let stream = mesh
+        .windows(7)
+        .position(|w| w == [5, 0, 2, 2, 0, 0, 0])
+        .unwrap();
+    for pos in [
+        stream - 4,
+        stream + 11,
+        mesh.len() - 7,
+        mesh.len() - 6,
+        mesh.len() - 1,
+    ] {
+        let mut bad = mesh.clone();
+        bad[pos] ^= 0xff;
+        let mut pair = Pair::new("SkeletalMesh", &[(0, bad)], true);
+        let old = (pair.header.clone(), pair.data.clone());
+        assert!(prepare_pair(&mut pair, &map, &map).is_err());
+        assert_eq!((pair.header, pair.data), old);
+    }
+    let mut pair = Pair::new("SkeletalMesh", &[(0, mesh)], true);
+    put(&mut pair.header, pair.resources + 4, 100);
+    assert!(prepare_pair(&mut pair, &map, &map).is_err());
+    let mut opaque = Pair::new("SkeletalMesh", &[(0x10, vec![1; 32])], true);
+    assert_eq!(prepare_pair(&mut opaque, &map, &map).unwrap().meshes, 0);
+}
+
 fn texture_maps() -> (Schema, Schema) {
     let src = schema(&[
         ("Texture2D", "Texture", 5, &[]),
@@ -555,6 +756,22 @@ fn texture_split_fragments_fix_offsets_in_physical_order_and_preserve_suffix() {
         );
         assert_eq!(read64(&pair.header, offset + 8), -1);
     }
+}
+
+#[test]
+fn inline_resources_follow_only_their_own_export_when_properties_grow() {
+    let (src, dst) = texture_maps();
+    let growing = object(&[(7, false), (8, false)], &[3, 0, 0, 0, 11]);
+    let unchanged = object(&[], &[]);
+    let mut pair = Pair::new("Texture2D", &[(0, growing), (0, unchanged)], true);
+    // The second physical export is the first entry in the reversed export table.
+    let row = pair.resources + 8 + 44;
+    put(&mut pair.header, row + 4, 6);
+    put(&mut pair.header, row + 36, 1);
+    let start = read64(&pair.header, pair.rows + 36);
+    pair.rewrite(&src, &dst);
+    assert_eq!(read64(&pair.header, pair.rows + 36), start + 2);
+    assert_eq!(read64(&pair.header, row + 4), 6);
 }
 
 #[test]

@@ -6,6 +6,9 @@ mod native_structs;
 mod uasset;
 mod unversioned;
 mod usmap;
+mod zen;
+
+pub use zen::MeshChecks;
 
 use crate::{
     models::{BuildOutcome, BuildStage::PrePackFix, GameId, Level, Progress},
@@ -28,6 +31,8 @@ struct Report {
     tagged: usize,
     unchanged: usize,
     exports: usize,
+    meshes: usize,
+    checks: MeshChecks,
     dropped: Drops,
     warnings: BTreeSet<String>,
 }
@@ -90,11 +95,15 @@ impl<'a> Remapper<'a> {
                     .ok_or_else(|| format!("{} 缺少同名 .uexp", file.display()))?,
             );
             let data = fs::read(&exports)?;
+            let previous_meshes = self.report.meshes;
             let result = package
-                .remap(&mut header, &data, &mut self)
+                .prepare(&mut header, data, &mut self)
                 .map_err(|e| format!("{}：{e}", file.display()))?;
             if let Some(new) = result {
                 cancel.check()?;
+                if self.report.meshes > previous_meshes {
+                    self.report.checks.track(file, &header, &exports)?;
+                }
                 fs::write(exports, new)?;
                 fs::write(asset, header)?;
             } else {
@@ -115,7 +124,7 @@ pub(super) fn apply(
     staging: &Path,
     cancel: &Cancellation,
     progress: Progress<'_>,
-) -> BuildOutcome<()> {
+) -> BuildOutcome<MeshChecks> {
     progress.info(PrePackFix, 25, "加载 UE 5.4 → Silver Palace 属性映射");
     let from = load(&paths.vanilla)?;
     cancel.check()?;
@@ -145,11 +154,11 @@ pub(super) fn apply(
         PrePackFix,
         28,
         format!(
-            "属性重映射完成：扫描 {} 个包，重映射 {} 个导出，跳过 {} 个带标签包、{} 个未变化包",
-            report.scanned, report.exports, report.tagged, report.unchanged
+            "扫描 {} 个包，重映射 {} 个导出，补全 {} 个骨骼网格的渲染资源，跳过 {} 个带标签包、{} 个未变化包",
+            report.scanned, report.exports, report.meshes, report.tagged, report.unchanged
         ),
     );
-    Ok(())
+    Ok(report.checks)
 }
 
 #[cfg(test)]

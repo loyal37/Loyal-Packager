@@ -23,23 +23,24 @@ impl PrePackHook for SilverPalacePatch {
         staging: &Path,
         cancel: &Cancellation,
         progress: Progress<'_>,
-    ) -> BuildOutcome<()> {
+    ) -> BuildOutcome<MeshChecks> {
         cancel.check()?;
+        let mut checks = MeshChecks::default();
         if let Some(maps) = &tools.sp_maps {
-            sp_remap::apply(maps, staging, cancel, progress)?;
+            checks = sp_remap::apply(maps, staging, cancel, progress)?;
         } else if tools.hook.is_none() {
             progress.emit(
                 BuildStage::PrePackFix,
                 28,
                 crate::models::Level::Warning,
-                "未启用属性重映射。请将 vanilla_ue54.usmap 和 SilverPalace.usmap 放入 tools/sp/。",
+                "未启用属性重映射和骨骼网格修复。请将 vanilla_ue54.usmap 和 SilverPalace.usmap 放入 tools/sp/。",
             );
         }
         cancel.check()?;
         if let Some(tool) = tools.hook.as_deref() {
-            return external_hook(tool, staging, TextEncoding::Utf8, cancel, progress);
+            external_hook(tool, staging, TextEncoding::Utf8, cancel, progress)?;
         }
-        Ok(())
+        Ok(checks)
     }
 }
 

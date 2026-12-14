@@ -22,7 +22,7 @@ impl PrePackHook for MorphTargetPatch {
         staging: &Path,
         cancel: &Cancellation,
         progress: Progress<'_>,
-    ) -> BuildOutcome<()> {
+    ) -> BuildOutcome<MeshChecks> {
         external_hook(
             tools
                 .hook
@@ -32,6 +32,7 @@ impl PrePackHook for MorphTargetPatch {
             TextEncoding::Gbk,
             cancel,
             progress,
-        )
+        )?;
+        Ok(MeshChecks::default())
     }
 }
