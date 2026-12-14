@@ -148,7 +148,7 @@ impl Package {
     pub(in super::super) fn prepare(
         &self,
         header: &mut Vec<u8>,
-        data: Vec<u8>,
+        mut data: Vec<u8>,
         engine: &mut Remapper,
     ) -> Result<Option<Vec<u8>>> {
         let mut meshes = Vec::new();
@@ -166,9 +166,12 @@ impl Package {
         if meshes.is_empty() {
             return self.remap(header, &data, engine);
         }
-        if self.mesh_ready(header, &data, &meshes)? {
+        let ready = self.mesh_ready(header, &data, &meshes)?;
+        let scaled = self.normalize_roots(&mut data, &meshes, engine, ready)?;
+        engine.report.scales += scaled;
+        if ready {
             // Do not apply the vanilla property map a second time either.
-            return Ok(None);
+            return Ok((scaled > 0).then_some(data));
         }
         let mut data = self.remap(header, &data, engine)?.unwrap_or(data);
         let pkg = Package::parse(header)?.ok_or("重映射后包头类型发生变化")?;

@@ -32,6 +32,7 @@ struct Report {
     unchanged: usize,
     exports: usize,
     meshes: usize,
+    scales: usize,
     checks: MeshChecks,
     dropped: Drops,
     warnings: BTreeSet<String>,
@@ -95,13 +96,13 @@ impl<'a> Remapper<'a> {
                     .ok_or_else(|| format!("{} 缺少同名 .uexp", file.display()))?,
             );
             let data = fs::read(&exports)?;
-            let previous_meshes = self.report.meshes;
+            let previous_meshes = (self.report.meshes, self.report.scales);
             let result = package
                 .prepare(&mut header, data, &mut self)
                 .map_err(|e| format!("{}：{e}", file.display()))?;
             if let Some(new) = result {
                 cancel.check()?;
-                if self.report.meshes > previous_meshes {
+                if (self.report.meshes, self.report.scales) != previous_meshes {
                     self.report.checks.track(file, &header, &exports)?;
                 }
                 fs::write(exports, new)?;
@@ -154,8 +155,8 @@ pub(super) fn apply(
         PrePackFix,
         28,
         format!(
-            "扫描 {} 个包，重映射 {} 个导出，补全 {} 个骨骼网格的渲染资源，跳过 {} 个带标签包、{} 个未变化包",
-            report.scanned, report.exports, report.meshes, report.tagged, report.unchanged
+            "扫描 {} 个包，重映射 {} 个导出，补全 {} 个骨骼网格的渲染资源，修正 {} 个网格的 100 倍根骨缩放，跳过 {} 个带标签包、{} 个未变化包",
+            report.scanned, report.exports, report.meshes, report.scales, report.tagged, report.unchanged
         ),
     );
     Ok(report.checks)

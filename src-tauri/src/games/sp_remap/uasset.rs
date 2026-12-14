@@ -7,6 +7,7 @@ use super::{
 use std::ops::Range;
 
 mod mesh;
+mod scale;
 
 pub(super) const TAG: [u8; 4] = 0x9e2a83c1u32.to_le_bytes();
 const UNVERSIONED: u32 = 0x2000;
@@ -41,6 +42,7 @@ impl Export {
 
 pub(super) struct Package {
     imports: Vec<String>,
+    character_bones: Option<(usize, usize)>,
     pub exports: Vec<Export>,
     pub context: Context,
     header_size_pos: usize,
@@ -142,9 +144,10 @@ impl Package {
             strings.push(nr.string()?);
             nr.skip(4)?; // two uint16 name hashes
         }
+        let find_name = |name: &str| strings.iter().position(|s| s.eq_ignore_ascii_case(name));
         let context = Context {
             indexed_paths,
-            none_name: strings.iter().position(|s| s.eq_ignore_ascii_case("none")),
+            none_name: find_name("none"),
         };
         let stride = if filtered { 32 } else { 40 };
         let mut ir = table(data, imports, stride)?;
@@ -185,6 +188,11 @@ impl Package {
         }
         Ok(Some(Self {
             imports: import_names,
+            character_bones: if filtered {
+                find_name("root").zip(find_name("pelvis"))
+            } else {
+                None
+            },
             exports: entries,
             context,
             header_size_pos,

@@ -154,6 +154,7 @@ fn ashley_round_trip_if_available() {
         (assets, 0, 3)
     );
     assert_eq!(stats.meshes, 1);
+    assert_eq!(stats.scales, 0);
     assert!(stats.dropped.is_empty());
     assert_eq!(stats.warnings.len(), 2);
     let mut changed = 0;
@@ -404,6 +405,10 @@ struct Pair {
 impl Pair {
     // Deliberately reverse the export table to catch index-order fixups.
     fn new(class: &str, objects: &[(u32, Vec<u8>)], filtered: bool) -> Self {
+        Self::with_names(class, objects, filtered, &[])
+    }
+
+    fn with_names(class: &str, objects: &[(u32, Vec<u8>)], filtered: bool, extra: &[&str]) -> Self {
         let mut data = Vec::new();
         let mut header = TAG.to_vec();
         header.extend((-8i32).to_le_bytes());
@@ -424,9 +429,12 @@ impl Pair {
         let bulk = zeros(&mut header, 28);
         let toc = zeros(&mut header, 12);
         let name_start = header.len();
-        put(&mut header, names, 3);
+        put(&mut header, names, 3 + extra.len());
         put(&mut header, names + 4, name_start);
-        for name in ["None", class, "Test"] {
+        for name in ["None", class, "Test"]
+            .into_iter()
+            .chain(extra.iter().copied())
+        {
             header.extend((name.len() as i32 + 1).to_le_bytes());
             header.extend(name.as_bytes());
             zeros(&mut header, 5);
@@ -518,7 +526,11 @@ fn object(slots: &[(usize, bool)], body: &[u8]) -> Vec<u8> {
 
 // Minimal inline LOD with a single triangle. No proprietary fixtures required.
 fn mesh_object(width: u8) -> Vec<u8> {
-    let mut bytes = object(&[(0, false), (1, false)], &[1, 0, 0, 0, 2, 0, 0, 0]);
+    let bytes = object(&[(0, false), (1, false)], &[1, 0, 0, 0, 2, 0, 0, 0]);
+    with_triangle(bytes, width)
+}
+
+fn with_triangle(mut bytes: Vec<u8>, width: u8) -> Vec<u8> {
     let size = zeros(&mut bytes, 4);
     bytes.extend([5, 0, width, width, 0, 0, 0, 3, 0, 0, 0]);
     for i in 0u32..3 {
@@ -691,6 +703,172 @@ fn mesh_rejects_unrecognized_layouts_before_writing() {
     assert!(prepare_pair(&mut pair, &map, &map).is_err());
     let mut opaque = Pair::new("SkeletalMesh", &[(0x10, vec![1; 32])], true);
     assert_eq!(prepare_pair(&mut opaque, &map, &map).unwrap().meshes, 0);
+}
+
+// A three-level reference pose with a GUID, both material layouts and a
+// non-sequential RawNameToIndexMap. Offsets are relative to the export.
+fn reference_mesh() -> (Vec<u8>, usize) {
+    let mut b = vec![0; 4];
+    b.extend(properties(&[], &[]));
+    b.extend(1u32.to_le_bytes());
+    b.extend([7; 16]);
+    b.extend([5, 0]);
+    zeros(&mut b, 56);
+    b.extend(2u32.to_le_bytes());
+    for imported in [true, false] {
+        zeros(&mut b, 12);
+        b.extend(u32::from(imported).to_le_bytes());
+        if imported {
+            zeros(&mut b, 8);
+        }
+        zeros(&mut b, 24);
+    }
+    b.extend(3u32.to_le_bytes());
+    for i in 0i32..3 {
+        b.extend((3 + i).to_le_bytes());
+        b.extend(0u32.to_le_bytes());
+        b.extend((i - 1).to_le_bytes());
+    }
+    b.extend(3u32.to_le_bytes());
+    let pose = b.len();
+    for (translation, scale) in [
+        ([4.0f64, 5.0, 6.0], 100.0f64),
+        ([0.0, -0.25, 1.0], 1.0),
+        ([0.125, 0.5, 0.0], 1.0),
+    ] {
+        for n in [0.0, 0.0, 1.0, 0.0]
+            .into_iter()
+            .chain(translation)
+            .chain([scale; 3])
+        {
+            b.extend(n.to_le_bytes());
+        }
+    }
+    b.extend(3u32.to_le_bytes());
+    for i in [2u32, 0, 1] {
+        b.extend((3 + i).to_le_bytes());
+        b.extend(0u32.to_le_bytes());
+        b.extend(i.to_le_bytes());
+    }
+    (with_triangle(b, 2), pose)
+}
+
+fn reference_pair(mesh: Vec<u8>) -> Pair {
+    Pair::with_names(
+        "SkeletalMesh",
+        &[(0, mesh)],
+        true,
+        &["root", "pelvis", "spine"],
+    )
+}
+
+#[test]
+fn mesh_normalizes_root_once_and_keeps_all_other_bytes() {
+    let map = schema(&[("SkeletalMesh", "", 0, &[])]);
+    let (mesh, pose) = reference_mesh();
+    let mut pair = reference_pair(mesh.clone());
+    let report = prepare_pair(&mut pair, &map, &map).unwrap();
+    assert_eq!((report.meshes, report.scales), (1, 1));
+    let mut expected = mesh.clone();
+    for (offset, xyz) in [
+        (56, [1.0f64; 3]),
+        (80 + 32, [0.0, -25.0, 100.0]),
+        (160 + 32, [12.5, 50.0, 0.0]),
+    ] {
+        for (i, n) in xyz.into_iter().enumerate() {
+            let p = pose + offset + i * 8;
+            expected[p..p + 8].copy_from_slice(&n.to_le_bytes());
+        }
+    }
+    assert_eq!(&pair.data[..mesh.len() - 6], &expected[..mesh.len() - 6]);
+    let saved = (pair.header.clone(), pair.data.clone());
+    let again = prepare_pair(&mut pair, &map, &map).unwrap();
+    assert_eq!((again.meshes, again.scales), (0, 0));
+    assert_eq!((&pair.header, &pair.data), (&saved.0, &saved.1));
+
+    // A previous build already inserted the render block but kept the source pose.
+    pair.data[pose..pose + 240].copy_from_slice(&mesh[pose..pose + 240]);
+    let upgraded = prepare_pair(&mut pair, &map, &map).unwrap();
+    assert_eq!((upgraded.meshes, upgraded.scales), (0, 1));
+    assert_eq!((pair.header, pair.data), saved);
+}
+
+#[test]
+fn mesh_leaves_other_scales_intact() {
+    let map = schema(&[("SkeletalMesh", "", 0, &[])]);
+    let (mesh, pose) = reference_mesh();
+    for (offset, scale) in [
+        (56, [1.0f64; 3]),
+        (56, [100.0, 99.0, 100.0]),
+        (56, [10.0; 3]),
+        (136, [2.0; 3]),
+    ] {
+        let mut b = mesh.clone();
+        for (i, n) in scale.into_iter().enumerate() {
+            let p = pose + offset + i * 8;
+            b[p..p + 8].copy_from_slice(&n.to_le_bytes());
+        }
+        let mut pair = reference_pair(b.clone());
+        assert_eq!(prepare_pair(&mut pair, &map, &map).unwrap().scales, 0);
+        assert_eq!(&pair.data[..b.len() - 6], &b[..b.len() - 6]);
+    }
+}
+
+#[test]
+fn mesh_targets_only_character_exports_even_when_the_name_table_is_shared() {
+    let map = schema(&[("SkeletalMesh", "", 0, &[])]);
+    let (character, pose) = reference_mesh();
+    let mut prop = character.clone();
+    // The second bone is a handle, even though the package contains "pelvis".
+    put(&mut prop, pose - 28, 6);
+    put(&mut prop, pose + 268, 6);
+    let mut pair = Pair::with_names(
+        "SkeletalMesh",
+        &[(0, prop.clone()), (0, character)],
+        true,
+        &["root", "pelvis", "spine", "handle"],
+    );
+    let report = prepare_pair(&mut pair, &map, &map).unwrap();
+    assert_eq!((report.meshes, report.scales), (2, 1));
+    assert_eq!(&pair.data[..prop.len() - 6], &prop[..prop.len() - 6]);
+    let scale = prop.len() + 62 + pose + 56;
+    assert_eq!(&pair.data[scale..scale + 8], &1.0f64.to_le_bytes());
+}
+
+#[test]
+fn mesh_preserves_already_converted_export_with_unknown_property_layout() {
+    let map = schema(&[("SkeletalMesh", "", 0, &[])]);
+    let mut pair = reference_pair(reference_mesh().0);
+    prepare_pair(&mut pair, &map, &map).unwrap();
+    pair.data[0] = 2; // unsupported UObject prefix in a previous build
+    let saved = (pair.header.clone(), pair.data.clone());
+    let report = prepare_pair(&mut pair, &map, &map).unwrap();
+    assert_eq!(
+        (report.meshes, report.scales, report.warnings.len()),
+        (0, 0, 1)
+    );
+    assert_eq!((pair.header, pair.data), saved);
+}
+
+#[test]
+fn mesh_rejects_damaged_reference_skeleton_before_writing() {
+    let map = schema(&[("SkeletalMesh", "", 0, &[])]);
+    let (mesh, pose) = reference_mesh();
+    for (p, n) in [
+        (pose - 8, 2),                      // self-parent
+        (pose - 4, 4),                      // pose count
+        (pose + 240, 2),                    // map count
+        (pose + 244, 4),                    // wrong FName
+        (pose + 252, 9),                    // index out of range
+        (pose + 160 + 32 + 4, 0x7fef_ffff), // translation overflows when scaled
+    ] {
+        let mut b = mesh.clone();
+        put(&mut b, p, n);
+        let mut pair = reference_pair(b);
+        let old = (pair.header.clone(), pair.data.clone());
+        assert!(prepare_pair(&mut pair, &map, &map).is_err());
+        assert_eq!((pair.header, pair.data), old);
+    }
 }
 
 fn texture_maps() -> (Schema, Schema) {
