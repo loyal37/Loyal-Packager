@@ -524,6 +524,34 @@ fn object(slots: &[(usize, bool)], body: &[u8]) -> Vec<u8> {
     bytes
 }
 
+#[test]
+fn slate_brush_image_size_preserves_following_fields() {
+    let Some(paths) = real_maps() else {
+        eprintln!("Skipped SlateBrush (set LOYAL_SP_MAPS)");
+        return;
+    };
+    let from = load(&paths.vanilla).unwrap();
+    let to = load(&paths.silver_palace).unwrap();
+    // Image.Brush contains ImageSize and ResourceObject. Only the inherited
+    // Widget.Visibility slot moves (23 -> 28) in the Silver Palace schema.
+    let values = [
+        128.0f32.to_le_bytes(),
+        64.0f32.to_le_bytes(),
+        (-1i32).to_le_bytes(),
+    ]
+    .concat();
+    let brush = properties(&[(6, false), (10, false)], &values);
+    let mut body = brush.clone();
+    body.push(3);
+    let image = object(&[(0, false), (23, false)], &body);
+    let mut pair = Pair::new("Image", &[(0, image)], true);
+    assert_eq!(pair.rewrite(&from, &to).exports, 1);
+    let pkg = Package::parse(&pair.header).unwrap().unwrap();
+    let export = &pkg.exports[0];
+    let (_, fields) = inspect(&to, &pkg, export, &pair.data[export.span.clone()]);
+    assert_eq!(fields, [(0, brush), (28, vec![3])]);
+}
+
 // Minimal inline LOD with a single triangle. No proprietary fixtures required.
 fn mesh_object(width: u8) -> Vec<u8> {
     let bytes = object(&[(0, false), (1, false)], &[1, 0, 0, 0, 2, 0, 0, 0]);
@@ -1177,6 +1205,7 @@ fn containers_and_native_variable_widths() {
         },
     );
     check_value(Kind::Str, &[254, 255, 255, 255, 42, 0, 0, 0], ctx);
+    check_value(Kind::Struct("deprecateslatevector2d".into()), &[0; 8], ctx);
     check_value(
         Kind::Struct("skeletalmeshsamplingregionbuiltdata".into()),
         &[0; 24],

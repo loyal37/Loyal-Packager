@@ -1,6 +1,6 @@
 [package]
 name = "loyal-packager"
-version = "2.6.0"
+version = "2.6.1"
 edition = "2021"
 rust-version = "1.89"
 description = "UE IoStore mod packager for NTE and Silver Palace"

@@ -37,6 +37,8 @@ pub(super) fn layout(key: &str) -> Layout {
         "intpoint" | "uintpoint" | "int32point" | "uint32point" | "intvector2" | "uintvector2"
         | "int32vector2" | "uint32vector2" | "vector2f" | "packedrgba16n" | "datetime"
         | "timespan" => Fixed(8),
+        // SlateVector2.cpp serializes this wrapper as FVector2f (X, Y), without a UPS header.
+        "deprecateslatevector2d" => Fixed(8),
         "vector3f" | "rotator3f" | "intvector" | "uintvector" | "int32vector" | "uint32vector"
         | "int32vector3" | "uint32vector3" => Fixed(12),
         "vector" | "vector3d" | "rotator" | "rotator3d" | "ray3f" | "int64vector"
