@@ -33,6 +33,7 @@ struct Report {
     exports: usize,
     meshes: usize,
     scales: usize,
+    outline_vertices: usize,
     checks: MeshChecks,
     dropped: Drops,
     warnings: BTreeSet<String>,
@@ -155,8 +156,8 @@ pub(super) fn apply(
         PrePackFix,
         28,
         format!(
-            "扫描 {} 个包，重映射 {} 个导出，补全 {} 个骨骼网格的渲染资源，修正 {} 个网格的 100 倍根骨缩放，跳过 {} 个带标签包、{} 个未变化包",
-            report.scanned, report.exports, report.meshes, report.scales, report.tagged, report.unchanged
+            "扫描 {} 个包，重映射 {} 个导出，补全 {} 个骨骼网格的渲染资源，修正 {} 个网格的 100 倍根骨缩放，修复 {} 个身体顶点的描边法线，跳过 {} 个带标签包、{} 个未变化包",
+            report.scanned, report.exports, report.meshes, report.scales, report.outline_vertices, report.tagged, report.unchanged
         ),
     );
     Ok(report.checks)

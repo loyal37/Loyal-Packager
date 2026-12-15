@@ -7,6 +7,7 @@ use super::{
 use std::ops::Range;
 
 mod mesh;
+mod outline;
 mod scale;
 
 pub(super) const TAG: [u8; 4] = 0x9e2a83c1u32.to_le_bytes();
@@ -42,6 +43,7 @@ impl Export {
 
 pub(super) struct Package {
     imports: Vec<String>,
+    names: Vec<String>,
     character_bones: Option<(usize, usize)>,
     pub exports: Vec<Export>,
     pub context: Context,
@@ -193,6 +195,7 @@ impl Package {
             } else {
                 None
             },
+            names: strings,
             exports: entries,
             context,
             header_size_pos,

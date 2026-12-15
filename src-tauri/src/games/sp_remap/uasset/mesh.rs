@@ -167,7 +167,7 @@ impl Package {
             return self.remap(header, &data, engine);
         }
         let ready = self.mesh_ready(header, &data, &meshes)?;
-        let scaled = self.normalize_roots(&mut data, &meshes, engine, ready)?;
+        let scaled = self.prepare_characters(&mut data, &meshes, engine, ready)?;
         engine.report.scales += scaled;
         if ready {
             // Do not apply the vanilla property map a second time either.

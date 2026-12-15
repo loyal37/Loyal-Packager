@@ -1,8 +1,7 @@
-//! Normalize the UE 5.4 FBX unit conversion in a cooked mesh's reference pose.
-//! Only the staging copy changes. The mesh is already in centimeters.
+//! Read the native character mesh layout once for root-scale and outline fixes.
 use super::{
     super::{Drops, Mapping, Schema},
-    Export, Package, Reader, Remapper, Result, Walker,
+    object_name, outline, Export, Package, Reader, Remapper, Result, Walker,
 };
 use std::ops::Range;
 
@@ -10,8 +9,14 @@ const TRANSFORM: usize = 80; // FQuat4d, translation and scale (two FVector3d)
 const TRANSLATION: Range<usize> = 32..56;
 const SCALE: Range<usize> = 56..80;
 
+struct Character {
+    poses_to_normalize: Option<Range<usize>>,
+    body_slots: Vec<bool>,
+    render_start: Result<usize>,
+}
+
 impl Package {
-    pub(super) fn normalize_roots(
+    pub(super) fn prepare_characters(
         &self,
         data: &mut [u8],
         meshes: &[usize],
@@ -33,8 +38,8 @@ impl Package {
         for &owner in meshes {
             let e = &self.exports[owner];
             let bytes = &mut data[e.span.clone()]; // checked by mesh_ready
-            let poses = match pose_range(e, bytes, self, schema, bones) {
-                Ok(Some(range)) => range,
+            let character = match character_layout(e, bytes, self, schema, bones) {
+                Ok(Some(layout)) => layout,
                 Ok(None) => continue,
                 // An already converted package may use a different SP mapping.
                 // Leave its opaque export alone, as earlier builds did.
@@ -47,9 +52,28 @@ impl Package {
                 }
                 Err(err) => return Err(format!("{} 参考骨架：{err}", e.name)),
             };
-            if normalize(&mut bytes[poses]).map_err(|err| format!("{} 参考姿势：{err}", e.name))?
-            {
-                changed += 1;
+            if let Some(poses) = character.poses_to_normalize {
+                if normalize(&mut bytes[poses])
+                    .map_err(|err| format!("{} 参考姿势：{err}", e.name))?
+                {
+                    changed += 1;
+                }
+            }
+            // Converted packages already have the SP resource footer. Only
+            // inspect the standard UE layout before the first conversion.
+            if !ready && character.body_slots.contains(&true) {
+                let result = character
+                    .render_start
+                    .and_then(|start| outline::repair(&mut bytes[start..], &character.body_slots));
+                match result {
+                    Ok(n) => engine.report.outline_vertices += n,
+                    Err(err) => {
+                        engine
+                            .report
+                            .warnings
+                            .insert(format!("{} 跳过描边修复，保留原顶点色（{err}）", e.name));
+                    }
+                }
             }
         }
         Ok(changed)
@@ -58,13 +82,13 @@ impl Package {
 
 // Follow the actual property stream and native fields. Neither material count
 // nor the serialized size of an individual FSkeletalMaterial is fixed.
-fn pose_range(
+fn character_layout(
     export: &Export,
     bytes: &[u8],
     pkg: &Package,
     schema: &Schema,
     (root, pelvis): (usize, usize),
-) -> Result<Option<Range<usize>>> {
+) -> Result<Option<Character>> {
     let mut r = Reader::new(bytes);
     export.prefix(&mut r)?;
     Walker {
@@ -88,8 +112,16 @@ fn pose_range(
         return Ok(None); // require the cooked, editor-stripped layout
     }
     r.skip(7 * 8)?; // imported bounds
+    let mut body_slots = Vec::new();
     for _ in 0..r.checked_count(40)? {
-        r.skip(4 + 8)?; // MaterialInterface, MaterialSlotName
+        let material = r.i32()?;
+        let slot = object_name(&mut r, &pkg.names)?;
+        let imported = if material < 0 {
+            pkg.imports.get(material.unsigned_abs() as usize - 1)
+        } else {
+            None
+        };
+        body_slots.push(outline::is_body(&slot, imported.map(String::as_str)));
         if r.flag()? {
             r.skip(8)?; // ImportedMaterialSlotName
         }
@@ -126,16 +158,24 @@ fn pose_range(
     }
     let start = r.pos;
     let transforms = r.take(count * TRANSFORM)?;
-    let factor = number(&transforms[56..64]);
-    if (factor - 100.0).abs() > 0.0001
-        || !transforms[SCALE]
-            .chunks_exact(8)
-            .all(|s| number(s) == factor)
-    {
+    let poses_to_normalize = needs_scale_fix(transforms).then_some(start..r.pos);
+    if poses_to_normalize.is_none() && !body_slots.contains(&true) {
         return Ok(None);
     }
-    let poses = start..r.pos;
+    // Keep the existing hard check before changing a skeleton. For meshes
+    // that only need outline repair, an unknown map just skips that repair.
+    let render_start = render_start(&mut r, info, count);
+    if poses_to_normalize.is_some() {
+        render_start.as_ref().map_err(Clone::clone)?;
+    }
+    Ok(Some(Character {
+        poses_to_normalize,
+        body_slots,
+        render_start,
+    }))
+}
 
+fn render_start(r: &mut Reader, info: &[u8], count: usize) -> Result<usize> {
     // RawNameToIndexMap independently confirms the end of the transform
     // array. Its serialized iteration order may differ from the bone order.
     if r.checked_count(12)? != count {
@@ -150,11 +190,16 @@ fn pose_range(
         }
         seen[i] = true;
     }
-    Ok(Some(poses))
+    Ok(r.pos)
 }
 
 fn number(bytes: &[u8]) -> f64 {
     f64::from_le_bytes(bytes.try_into().unwrap())
+}
+
+fn needs_scale_fix(poses: &[u8]) -> bool {
+    let factor = number(&poses[56..64]);
+    (factor - 100.0).abs() <= 0.0001 && poses[SCALE].chunks_exact(8).all(|s| number(s) == factor)
 }
 
 fn normalize(poses: &mut [u8]) -> Result<bool> {
